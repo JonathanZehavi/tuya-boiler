@@ -622,7 +622,7 @@ function localISO(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 function tomorrow() { const d = new Date(); d.setDate(d.getDate() + 1); return localISO(d); }
-$('sDate').value = tomorrow();
+$('sDate').value = localISO(new Date());
 $('sDate').min = localISO(new Date());
 
 function daysLabel(s) {
