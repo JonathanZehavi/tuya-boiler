@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#11161b">
+<script>try{if(localStorage.getItem("boiler-theme")==="light")document.documentElement.dataset.theme="light"}catch(e){}</script>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>הדוד</title>
+<meta name="apple-mobile-web-app-title" content="הדוד">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icon-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+  /* Shower glass: cold slate tiles when off; warm light, rising steam and
+     condensation running down the glass when the boiler is on. */
+  :root {
+    color-scheme: dark;
+    --ink: #f3eee8;
+    --muted: rgba(243, 238, 232, .78);
+    --line: rgba(255, 255, 255, .14);
+    --glass: rgba(255, 255, 255, .07);
+    --accent: #ff6a3d;
+    --led: #ff3b22;
+    --danger: #ff9585;
+    --s1: 4px; --s2: 8px; --s3: 16px; --s4: 24px; --s5: 40px;
+    --ease: cubic-bezier(.2, .8, .2, 1);
+    --bg: #11161b; --on-ink: #15110e; --field: rgba(0,0,0,.25); --soft: rgba(255,255,255,.04);
+    --track: rgba(255,255,255,.08); --swoff: rgba(255,255,255,.16); --panel-on: rgba(28,18,12,.38);
+    --grout: rgba(255,255,255,.05); --t1: #1b232b; --t2: #121820; --t3: #0e1318; --cord: #d8d2c8;
+  }
+  :root[data-theme=light] {
+    color-scheme: light;
+    --ink: #1d1916; --muted: rgba(29,25,22,.72); --line: rgba(29,25,22,.16); --glass: rgba(255,255,255,.5);
+    --accent: #d9481a; --danger: #b3261b;
+    --bg: #e8e3db; --on-ink: #f6f2ec; --field: rgba(255,255,255,.65); --soft: rgba(255,255,255,.4);
+    --track: rgba(29,25,22,.1); --swoff: rgba(29,25,22,.18); --panel-on: rgba(255,244,236,.55);
+    --grout: rgba(29,25,22,.07); --t1: #f1ede6; --t2: #e6e0d7; --t3: #dcd5ca; --cord: #5a524a;
+  }
+  html, body, .panel, .chip, input, .seg button { transition: background-color .5s var(--ease), color .5s var(--ease), border-color .5s var(--ease); }
+  * { box-sizing: border-box; min-width: 0; }
+  html { background: var(--bg); }
+  body { margin: 0; color: var(--ink); }
+  body {
+    font-family: "Rubik", system-ui, -apple-system, sans-serif;
+    min-height: 100dvh; overflow-x: clip;
+    padding: max(var(--s4), env(safe-area-inset-top)) var(--s4) max(var(--s5), env(safe-area-inset-bottom));
+  }
+  button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  button:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+  .hidden { display: none !important; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<!-- ============ background: tiles behind frosted shower glass ============ -->
+<style>
+  .bg { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+  .tiles {
+    position: absolute; inset: -2%;
+    background:
+      repeating-linear-gradient(0deg, var(--grout) 0 2px, transparent 2px 88px),
+      repeating-linear-gradient(90deg, var(--grout) 0 2px, transparent 2px 88px),
+      linear-gradient(180deg, var(--t1) 0%, var(--t2) 60%, var(--t3) 100%);
+    filter: blur(3px);
+    transition: filter 2.5s var(--ease);
+  }
+  .warm {
+    position: absolute; inset: 0; opacity: 0;
+    background:
+      radial-gradient(120% 70% at 50% 110%, rgba(255,120,60,.55), transparent 60%),
+      linear-gradient(180deg, rgba(60,30,20,.2), rgba(90,40,20,.45));
+    transition: opacity 2.5s var(--ease);
+  }
+  .steam { position: absolute; inset: 0; opacity: 0; transition: opacity 3s var(--ease); }
+  .steam i {
+    position: absolute; bottom: -40vh; width: 70vw; height: 70vw; max-width: 520px; max-height: 520px;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(255,255,255,.22), rgba(255,255,255,.08) 55%, transparent);
+    filter: blur(28px);
+    animation: rise var(--d, 14s) linear infinite; animation-delay: var(--delay, 0s);
+    animation-play-state: paused;
+  }
+  @keyframes rise {
+    0%   { transform: translate(0, 0) scale(.6); opacity: 0; }
+    15%  { opacity: 1; }
+    100% { transform: translate(var(--drift, 8vw), -150vh) scale(1.6); opacity: 0; }
+  }
+  #drops { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .fog {
+    position: absolute; inset: 0; opacity: 0;
+    background: linear-gradient(180deg, rgba(235,240,245,.22), rgba(235,240,245,.08) 55%, rgba(235,240,245,.16));
+    transition: opacity 4s var(--ease);
+  }
+  body.on .tiles { filter: blur(9px); }
+  body.on .warm { opacity: 1; }
+  body.on .steam { opacity: 1; }
+  body.on .steam i { animation-play-state: running; }
+  body.on .fog { opacity: 1; }
+</style>
+<div class="bg" aria-hidden="true">
+  <div class="tiles"></div>
+  <div class="warm"></div>
+  <div class="steam">
+    <i style="left:-20%;--d:15s;--delay:0s;--drift:12vw"></i>
+    <i style="left:30%;--d:12s;--delay:-4s;--drift:-10vw"></i>
+    <i style="left:60%;--d:17s;--delay:-8s;--drift:6vw"></i>
+    <i style="left:5%;--d:13s;--delay:-11s;--drift:-4vw"></i>
+    <i style="left:45%;--d:16s;--delay:-2s;--drift:14vw"></i>
+    <i style="left:75%;--d:14s;--delay:-6s;--drift:-12vw"></i>
+  </div>
+  <div class="fog"></div>
+  <canvas id="drops"></canvas>
+</div>
+
+
+<!-- ============ light cord: pull to switch light / dark ============ -->
+<style>
+  .cord {
+    position: fixed; top: 0; inset-inline-end: 18px; z-index: 5; width: 44px;
+    display: flex; flex-direction: column; align-items: center;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+  }
+  .cord .string {
+    width: 2px; height: calc(64px + env(safe-area-inset-top) + var(--pull, 0px));
+    background: repeating-linear-gradient(180deg, var(--cord) 0 3px, transparent 3px 4px), var(--cord);
+    opacity: .85; transition: height .55s cubic-bezier(.3, 1.8, .45, 1);
+  }
+  .cord.drag .string { transition: none; }
+  .cord .bead {
+    width: 18px; height: 26px; border: 0; padding: 0; margin-top: -1px; border-radius: 9px 9px 11px 11px;
+    background: radial-gradient(circle at 35% 30%, #fff8ef, #d9cfc1 55%, #a99c8a);
+    box-shadow: 0 4px 10px rgba(0,0,0,.35); cursor: grab; position: relative;
+    transform-origin: 50% -64px; animation: sway 4s ease-in-out infinite;
+  }
+  .cord .bead::after { content: ""; position: absolute; inset: -14px -13px; } /* 44px touch target */
+  .cord.drag .bead { cursor: grabbing; animation: none; }
+  @keyframes sway { 0%, 100% { transform: rotate(-2deg); } 50% { transform: rotate(2deg); } }
+  .cord .tip { margin-top: 8px; font-size: 11px; color: var(--muted); opacity: 0; transition: opacity .3s; white-space: nowrap; }
+  .cord.hint .tip { opacity: 1; }
+  .flash { position: fixed; inset: 0; z-index: 4; pointer-events: none; background: #fff; opacity: 0; }
+  .flash.go { animation: flash .45s ease-out; }
+  :root[data-theme=light] .flash { background: #000; }
+  :root[data-theme=light] .cord .bead { box-shadow: 0 0 0 1px rgba(29,25,22,.22), 0 4px 10px rgba(0,0,0,.2); }
+  @keyframes flash { 0% { opacity: 0; } 15% { opacity: .22; } 30% { opacity: .05; } 45% { opacity: .16; } 100% { opacity: 0; } }
+</style>
+<div class="cord" id="cord">
+  <span class="string"></span>
+  <button class="bead" id="bead" type="button" aria-label="מצב תאורה" aria-pressed="false"></button>
+  <span class="tip">משוך</span>
+</div>
+<div class="flash" id="flash" aria-hidden="true"></div>
+
+<!-- ============ PIN ============ -->
+<style>
+  .pin { position: relative; z-index: 1; max-width: 420px; margin: 22vh auto 0; display: flex; flex-direction: column; gap: var(--s3); }
+  .pin h2 { margin: 0; font-size: 28px; }
+  .pin input {
+    padding: 16px; font: inherit; font-size: 22px; text-align: center; letter-spacing: 6px;
+    border: 1px solid var(--line); border-radius: 14px; background: var(--glass); color: var(--ink);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  }
+  .primary {
+    padding: 16px; border: 0; border-radius: 14px; background: var(--accent); color: #1a0d07;
+    font-size: 18px; font-weight: 700;
+  }
+</style>
+<form class="pin hidden" id="pinView">
+  <h2>קוד כניסה</h2>
+  <p class="err" id="pinErr"></p>
+  <input id="pinInput" type="password" inputmode="numeric" autocomplete="current-password" required>
+  <button class="primary" type="submit">כניסה</button>
+</form>
+
+<main id="app" class="hidden">
+<style>
+  main { position: relative; z-index: 1; max-width: 460px; margin-inline: auto; display: flex; flex-direction: column; gap: var(--s4); }
+  header { padding-inline-end: 44px; display: flex; justify-content: space-between; align-items: center; }
+  header h1 { font-size: 15px; font-weight: 500; color: var(--muted); margin: 0; }
+  .net { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .net::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #6fdc8c; box-shadow: 0 0 8px #6fdc8c; }
+  .net.bad { color: var(--danger); }
+  .net.bad::before { background: var(--danger); box-shadow: none; }
+  .err { color: var(--danger); font-size: 15px; margin: 0; text-align: center; }
+  .err:empty { display: none; }
+  .panel {
+    background: var(--glass); border: 1px solid var(--line); border-radius: 16px; padding: var(--s4);
+    backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%);
+    display: flex; flex-direction: column; gap: var(--s3);
+  }
+  body.on .panel { background: var(--panel-on); }
+  .panel h2 { font-size: 17px; font-weight: 500; margin: 0; }
+  .panel > p { margin: 0; font-size: 14px; color: var(--muted); }
+</style>
+  <header>
+    <h1 id="devName">הדוד</h1>
+    <span class="net" id="net">מתחבר…</span>
+  </header>
+
+  <!-- ===== hero: the boiler switch ===== -->
+  <style>
+    .hero { display: flex; flex-direction: column; align-items: center; gap: var(--s3); padding-block: var(--s3) var(--s2); }
+    .state { text-align: center; display: flex; flex-direction: column; gap: 6px; }
+    .big { font-size: clamp(48px, 15vw, 64px); font-weight: 800; line-height: 1; letter-spacing: -1px; display: inline-block; }
+    .big.swap { animation: swap .6s var(--ease); }
+    @keyframes swap { 0% { filter: blur(12px); transform: scale(.85); opacity: 0; } 100% { filter: blur(0); transform: none; opacity: 1; } }
+    body.on .big { color: var(--accent); text-shadow: 0 0 28px rgba(255,106,61,.45); }
+    .sub { font-size: 16px; min-height: 1.4em; color: var(--muted); }
+    .sub b { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+    .switchwrap { position: relative; width: 230px; height: 230px; display: grid; place-items: center; }
+    .ring { position: absolute; inset: 0; transform: rotate(-90deg); }
+    .ring circle { fill: none; stroke-width: 6; }
+    .ring .track { stroke: var(--track); }
+    .ring .prog { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset 1s linear, opacity .4s; opacity: 0; filter: drop-shadow(0 0 6px rgba(255,106,61,.7)); }
+    .ring.active .prog { opacity: 1; }
+
+    .rocker {
+      position: relative; width: 132px; height: 170px; border: 0; padding: 0; background: none;
+      }
+    .plate {
+      position: absolute; inset: 0; border-radius: 26px;
+      background: linear-gradient(160deg, #f4f1ec, #cfc9c0);
+      box-shadow: 0 18px 40px rgba(0,0,0,.45), inset 0 1px 0 #fff, inset 0 -3px 6px rgba(0,0,0,.15);
+      display: flex; flex-direction: column; align-items: center; padding-top: 16px; gap: 12px;
+    }
+    .led {
+      width: 14px; height: 14px; border-radius: 50%; flex: none;
+      background: radial-gradient(circle at 35% 35%, #6b2a22, #2a0f0b);
+      box-shadow: inset 0 1px 2px rgba(0,0,0,.6), 0 1px 0 rgba(255,255,255,.7);
+      transition: background .25s, box-shadow .25s;
+    }
+    body.on .led {
+      background: radial-gradient(circle at 35% 35%, #ffd2c4, var(--led) 45%, #b31400);
+      box-shadow: 0 0 6px 2px rgba(255,59,34,.9), 0 0 22px 6px rgba(255,59,34,.45);
+      animation: ledOn .5s steps(1) 1;
+    }
+    @keyframes ledOn { 0%, 30% { opacity: .3; } 15%, 45% { opacity: 1; } }
+    .well {
+      width: 92px; height: 112px; border-radius: 14px; background: #2a2622;
+      box-shadow: inset 0 3px 8px rgba(0,0,0,.7); padding: 5px; perspective: 260px;
+    }
+    .paddle {
+      width: 100%; height: 100%; border-radius: 11px; position: relative;
+      background: linear-gradient(180deg, #d63a1c 0%, #b8270e 50%, #8f1c08 100%);
+      transform: rotateX(-12deg); transform-origin: 50% 50%;
+      transition: transform .35s cubic-bezier(.3, 1.6, .5, 1), background .3s;
+      box-shadow: 0 -10px 14px rgba(0,0,0,.35) inset, 0 6px 10px rgba(0,0,0,.4);
+      display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding-block: 12px;
+      font-weight: 800; font-size: 22px; color: rgba(255,255,255,.75);
+    }
+    body.on .paddle {
+      transform: rotateX(12deg);
+      background: linear-gradient(180deg, #8f1c08 0%, #b8270e 50%, #e2461f 100%);
+      box-shadow: 0 10px 14px rgba(0,0,0,.35) inset, 0 -6px 10px rgba(0,0,0,.25);
+    }
+    .paddle .mk-on { opacity: .55; } .paddle .mk-off { opacity: 1; }
+    body.on .paddle .mk-on { opacity: 1; text-shadow: 0 0 10px rgba(255,220,200,.9); } body.on .paddle .mk-off { opacity: .45; }
+    .rocker:active .plate { transform: scale(.98); }
+    .rocker:disabled { opacity: .55; }
+    .hint { font-size: 13px; color: var(--muted); }
+
+    .ripple {
+      position: absolute; left: 50%; top: 50%; width: 140px; height: 140px; margin: -70px 0 0 -70px;
+      border-radius: 50%; border: 2px solid var(--accent); pointer-events: none;
+      animation: ripple 1.1s var(--ease) forwards;
+    }
+    .ripple.cold { border-color: #9fc4e6; }
+    @keyframes ripple { from { transform: scale(.7); opacity: .9; } to { transform: scale(2.6); opacity: 0; } }
+
+    .sk { background: linear-gradient(90deg, rgba(255,255,255,.06), rgba(255,255,255,.14), rgba(255,255,255,.06)); background-size: 200% 100%; animation: sk 1.2s linear infinite; border-radius: 10px; color: transparent !important; text-shadow: none !important; }
+    @keyframes sk { to { background-position: -200% 0; } }
+  </style>
+  <section class="hero">
+    <div class="switchwrap" id="switchwrap">
+      <svg class="ring" id="ring" viewBox="0 0 230 230" aria-hidden="true">
+        <circle class="track" cx="115" cy="115" r="108"/>
+        <circle class="prog" id="prog" cx="115" cy="115" r="108"/>
+      </svg>
+      <button class="rocker" id="power" role="switch" aria-checked="false" aria-label="מפסק הדוד" disabled>
+        <span class="plate">
+          <span class="led" aria-hidden="true"></span>
+          <span class="well"><span class="paddle"><span class="mk-on">I</span><span class="mk-off">O</span></span></span>
+        </span>
+      </button>
+    </div>
+    <div class="state">
+      <span class="big sk" id="big">כבוי</span>
+      <span class="sub" id="sub"></span>
+    </div>
+  </section>
+
+  <p class="err" id="err" role="alert"></p>
+
+  <!-- ===== timed run ===== -->
+  <style>
+    .chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s2); }
+    .chip {
+      padding: 14px 0; border-radius: 10px; border: 1px solid var(--line); background: var(--soft);
+      font-size: 16px; font-variant-numeric: tabular-nums; transition: transform .15s var(--ease), background .2s;
+    }
+    .chip:active { transform: scale(.94); }
+    .chip[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
+    .custom { display: flex; align-items: center; gap: var(--s2); font-size: 15px; color: var(--muted); }
+    input[type=number], input[type=time], input[type=date] {
+      padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--field);
+      font: inherit; font-size: 17px; color: var(--ink); width: 100%; border-radius: 10px;
+    }
+    /* iOS gives date/time inputs a native minimum width that ignores width:100%
+       and spills out of narrow columns; reset it, and keep the value LTR so
+       "Dec 6, 2026" doesn't get scrambled by the RTL page. */
+    input[type=time], input[type=date] {
+      -webkit-appearance: none; appearance: none; display: block;
+      max-width: 100%; min-height: 50px; line-height: 1.2;
+      direction: ltr; text-align: center;
+    }
+    input[type=time]::-webkit-date-and-time-value, input[type=date]::-webkit-date-and-time-value { text-align: center; margin: 0; }
+    .times label, .datef { min-width: 0; overflow: hidden; }
+    .custom input { width: 90px; text-align: center; }
+    .go {
+      padding: 15px; border-radius: 12px; border: 1px solid var(--accent); background: transparent; color: var(--accent);
+      font-size: 17px; font-weight: 700; transition: transform .15s var(--ease), background .2s;
+    }
+    .go:not(:disabled):active { background: rgba(255,106,61,.15); }
+    .go:active { transform: scale(.97); }
+    .ghost { padding: 14px; border-radius: 12px; border: 1px solid var(--line); background: transparent; color: var(--danger); font-size: 16px; }
+  </style>
+  <section class="panel" id="timerBox">
+    <h2>הדלקה לזמן קצוב</h2>
+    <p>הדוד יידלק ויכבה לבד בסוף הזמן.</p>
+    <div class="chips" id="chips">
+      <button class="chip" data-m="20" type="button">20 דק׳</button>
+      <button class="chip" data-m="30" type="button" aria-pressed="true">30 דק׳</button>
+      <button class="chip" data-m="45" type="button">45 דק׳</button>
+      <button class="chip" data-m="60" type="button">שעה</button>
+    </div>
+    <label class="custom">או מספר דקות אחר
+      <input id="customMin" type="number" min="1" max="240" inputmode="numeric" placeholder="90">
+    </label>
+    <button class="go" id="start" type="button" disabled>הדלק ל־30 דקות</button>
+    <button class="ghost hidden" id="cancel" type="button">בטל טיימר, השאר דולק</button>
+  </section>
+
+  <!-- ===== schedules ===== -->
+  <style>
+    .slist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+    .slist li { display: flex; align-items: center; gap: var(--s3); padding-block: 12px; border-bottom: 1px solid var(--line); animation: in .4s var(--ease); }
+    @keyframes in { from { opacity: 0; transform: translateY(8px); } }
+    .slist li.off .when, .slist li.off .days-l { opacity: .45; }
+    .slist .info { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+    .slist .when { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; align-self: flex-start; }
+    .slist .days-l { font-size: 14px; color: var(--muted); }
+    .slist .empty { color: var(--muted); font-size: 15px; border: 0; }
+    .sw { position: relative; width: 50px; height: 30px; flex: none; }
+    .sw input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+    .sw span { position: absolute; inset: 0; border-radius: 15px; background: var(--swoff); transition: background .2s; pointer-events: none; }
+    .sw span::after { content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .25s cubic-bezier(.3,1.6,.5,1); }
+    .sw input:checked + span { background: var(--accent); }
+    .sw input:checked + span::after { transform: translateX(-20px); }
+    .sw input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
+    .del { border: 0; background: none; color: var(--danger); font-size: 14px; padding: 8px 4px; }
+    .sform { display: flex; flex-direction: column; gap: var(--s3); }
+    .times { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+    .times label, .datef { display: flex; flex-direction: column; gap: var(--s1); font-size: 14px; color: var(--muted); }
+    .seg { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+    .seg button { border: 0; padding: 12px; background: transparent; font-size: 15px; transition: background .2s, color .2s; }
+    .seg button[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); }
+    .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+    .days .chip { padding: 12px 0; font-size: 15px; }
+    .save { padding: 15px; border-radius: 12px; border: 1px solid var(--ink); background: transparent; font-size: 16px; font-weight: 500; }
+    details { font-size: 13px; color: var(--muted); }
+    details { display: flex; flex-direction: column; gap: var(--s2); }
+    details pre { direction: ltr; text-align: left; white-space: pre-wrap; background: var(--field); padding: var(--s3); border-radius: 10px; }
+  </style>
+  <section class="panel">
+    <h2>תזמונים</h2>
+    <p>נשמרים אצל טויה ופועלים גם כשהאתר סגור.</p>
+    <ul class="slist" id="schedList" aria-busy="true"><li><div class="info"><span class="when sk">00:00–00:00</span><span class="days-l sk">ראשון עד חמישי</span></div></li></ul>
+    <form class="sform" id="schedForm">
+      <div class="times">
+        <label>הדלקה <input type="time" id="sStart" value="05:00" required></label>
+        <label>כיבוי <input type="time" id="sEnd" value="05:30" required></label>
+      </div>
+      <div class="seg" id="seg">
+        <button type="button" data-mode="once" aria-pressed="true">פעם אחת</button>
+        <button type="button" data-mode="repeat" aria-pressed="false">חוזר כל שבוע</button>
+      </div>
+      <label class="datef" id="dateBox">תאריך <input type="date" id="sDate"></label>
+      <div class="days hidden" id="days">
+        <button class="chip" type="button" data-d="0">א׳</button>
+        <button class="chip" type="button" data-d="1">ב׳</button>
+        <button class="chip" type="button" data-d="2">ג׳</button>
+        <button class="chip" type="button" data-d="3">ד׳</button>
+        <button class="chip" type="button" data-d="4">ה׳</button>
+        <button class="chip" type="button" data-d="5">ו׳</button>
+        <button class="chip" type="button" data-d="6">ש׳</button>
+      </div>
+      <button class="save" id="schedSave" type="submit">שמור תזמון</button>
+    </form>
+  </section>
+
+  <details id="tech">
+    <summary>פרטים טכניים</summary>
+    <pre id="raw"></pre>
+    <button class="save" id="rawBtn" type="button">הצג את התזמונים כפי שטויה שומרת אותם</button>
+    <pre id="rawSched" class="hidden"></pre>
+  </details>
+</main>
+
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  del(k) { try { localStorage.removeItem(k); } catch {} },
+};
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+let pin = store.get('boiler-pin');
+let state = null;
+let minutes = 30;
+let remaining = 0;
+let busy = false;
+let lastOn = null;
+
+/* ---------- condensation on the glass ---------- */
+const drops = (() => {
+  const cv = $('drops'), ctx = cv.getContext('2d');
+  let W = 0, H = 0, dpr = 1, list = [], trails = [], running = false, wet = 0, last = 0;
+  function size() {
+    dpr = Math.min(devicePixelRatio || 1, 2);
+    W = cv.clientWidth; H = cv.clientHeight;
+    cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  addEventListener('resize', size); size();
+  const spawn = () => list.push({ x: Math.random() * W, y: Math.random() * H * .95, r: .6 + Math.random() * 1.6, vy: 0, grow: .004 + Math.random() * .012 });
+  function drawDrop(d, a) {
+    const g = ctx.createRadialGradient(d.x - d.r * .35, d.y - d.r * .4, d.r * .1, d.x, d.y, d.r);
+    g.addColorStop(0, `rgba(255,255,255,${.85 * a})`);
+    g.addColorStop(.35, `rgba(255,255,255,${.18 * a})`);
+    g.addColorStop(.85, `rgba(20,25,30,${.25 * a})`);
+    g.addColorStop(1, `rgba(255,255,255,${.35 * a})`);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(d.x, d.y, d.r, d.r * (d.vy > .5 ? 1.25 : 1), 0, 0, Math.PI * 2); ctx.fill();
+  }
+  function frame(t) {
+    const dt = Math.min(50, t - (last || t)); last = t;
+    const target = state && state.on ? 1 : 0;
+    wet += (target - wet) * (dt / 2500);
+    ctx.clearRect(0, 0, W, H);
+    const max = Math.round((W * H) / 2600 * wet);
+    for (let i = 0; i < 6 && list.length < max; i++) spawn();
+    if (list.length > max) list.splice(0, Math.max(1, Math.round((list.length - max) * .02)));
+    ctx.lineCap = 'round';
+    for (const tr of trails) { tr.a -= dt / 5000; if (tr.a > 0) { ctx.strokeStyle = `rgba(255,255,255,${tr.a * .09})`; ctx.lineWidth = tr.w; ctx.beginPath(); ctx.moveTo(tr.x1, tr.y1); ctx.lineTo(tr.x2, tr.y2); ctx.stroke(); } }
+    trails = trails.filter((tr) => tr.a > 0);
+    for (let i = list.length - 1; i >= 0; i--) {
+      const d = list[i];
+      if (wet > .3) d.r += d.grow * dt * .06;
+      if (d.r > 4.2) {
+        d.vy = Math.min(d.vy + dt * .0009 * d.r, 3.5);
+        const px = d.x, py = d.y;
+        d.y += d.vy * dt * .06; d.x += Math.sin((d.y + i * 7) * .012) * .08;
+        d.r -= .0006 * dt;
+        trails.push({ x1: px, y1: py - d.r * .6, x2: d.x, y2: d.y - d.r * .6, w: d.r * .8, a: 1 });
+        for (let j = list.length - 1; j >= 0; j--) {
+          const o = list[j]; if (o === d) continue;
+          if (Math.abs(o.x - d.x) < d.r + o.r && Math.abs(o.y - d.y) < d.r + o.r) { d.r = Math.min(7, Math.hypot(d.r, o.r)); list.splice(j, 1); if (j < i) i--; }
+        }
+      }
+      if (d.y - d.r > H) { list.splice(i, 1); continue; }
+      drawDrop(list[i] || d, Math.min(1, wet * 1.4));
+    }
+    if (wet < .01 && !target) { running = false; ctx.clearRect(0, 0, W, H); list = []; trails = []; return; }
+    requestAnimationFrame(frame);
+  }
+  return {
+    wake() {
+      if (reduced) { // a still picture instead of animation
+        ctx.clearRect(0, 0, W, H);
+        if (state && state.on) { list = []; for (let i = 0; i < 160; i++) spawn(); wet = 1; list.forEach((d) => { d.r += Math.random() * 3; drawDrop(d, 1); }); }
+        return;
+      }
+      if (!running && !document.hidden) { running = true; last = 0; requestAnimationFrame(frame); }
+    },
+  };
+})();
+
+/* ---------- helpers ---------- */
+function fmt(sec) {
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  const pad = (n) => String(n).padStart(2, '0');
+  return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+}
+function endTime(sec) {
+  return new Date(Date.now() + sec * 1000).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+}
+const CIRC = 2 * Math.PI * 108;
+$('prog').style.strokeDasharray = CIRC;
+$('prog').style.strokeDashoffset = CIRC;
+
+async function api(body) {
+  const res = await fetch('/api/tuya', {
+    method: body ? 'POST' : 'GET',
+    headers: { 'x-pin': pin || '', 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) { store.del('boiler-pin'); pin = null; showPin('הקוד לא נכון, נסה שוב'); throw new Error('pin'); }
+  if (!res.ok) throw new Error(data.message || 'שגיאה בתקשורת עם הדוד');
+  return data;
+}
+
+function burst(on) {
+  if (reduced) return;
+  const r = document.createElement('span');
+  r.className = 'ripple' + (on ? '' : ' cold');
+  $('switchwrap').appendChild(r);
+  setTimeout(() => r.remove(), 1200);
+}
+
+function render() {
+  const s = state;
+  $('big').classList.remove('sk');
+  document.body.classList.toggle('on', s.on);
+  if (lastOn !== null && lastOn !== s.on) {
+    $('big').classList.remove('swap'); void $('big').offsetWidth; $('big').classList.add('swap');
+  }
+  lastOn = s.on;
+  drops.wake();
+
+  $('devName').textContent = s.name || 'הדוד';
+  $('net').textContent = s.online ? 'מחובר' : 'המכשיר לא מחובר';
+  $('net').classList.toggle('bad', !s.online);
+  $('big').textContent = s.on ? 'דולק' : 'כבוי';
+  $('power').setAttribute('aria-checked', s.on);
+  $('power').disabled = busy || !s.online;
+
+  const timing = s.on && remaining > 0;
+  $('sub').innerHTML = timing
+    ? `נכבה בעוד <b><bdi>${fmt(remaining)}</bdi></b>, בשעה <b><bdi>${endTime(remaining)}</bdi></b>`
+    : (s.on ? 'דולק בלי טיימר' : 'לחץ על המפסק כדי להדליק');
+
+  const total = Math.max(Number(store.get('boiler-total')) || 0, remaining);
+  $('ring').classList.toggle('active', timing);
+  $('prog').style.strokeDashoffset = timing ? CIRC * (1 - remaining / total) : CIRC;
+
+  $('start').disabled = busy || !s.online || !minutes;
+  $('start').textContent = minutes
+    ? `${timing ? 'קבע מחדש' : 'הדלק'} ל־${minutes === 60 ? 'שעה' : minutes + ' דקות'}`
+    : 'בחר כמה זמן';
+  $('cancel').classList.toggle('hidden', !timing);
+  $('cancel').disabled = busy;
+  $('timerBox').classList.toggle('hidden', s.hasCountdown === false);
+  $('raw').textContent = JSON.stringify(s.raw, null, 2);
+
+}
+
+async function refresh() {
+  try {
+    state = await api();
+    remaining = state.countdown;
+    $('err').textContent = '';
+    render();
+  } catch (e) {
+    if (e.message !== 'pin') $('err').textContent = e.message;
+  }
+}
+
+async function act(body) {
+  busy = true; if (state) render(); $('err').textContent = '';
+  try {
+    state = await api(body);
+    remaining = state.countdown;
+  } catch (e) {
+    if (e.message !== 'pin') $('err').textContent = e.message;
+  }
+  busy = false;
+  if (state) render();
+}
+
+$('power').onclick = () => {
+  const turningOn = !state.on;
+  burst(turningOn);
+  try { navigator.vibrate && navigator.vibrate(18); } catch {}
+  // flip right away so the switch feels physical; the device answer follows
+  state = { ...state, on: turningOn }; if (!turningOn) remaining = 0; render();
+  act({ action: turningOn ? 'on' : 'off' });
+};
+$('start').onclick = () => { store.set('boiler-total', minutes * 60); burst(true); act({ action: 'timer', minutes }); };
+$('cancel').onclick = () => act({ action: 'cancel' });
+
+$('chips').onclick = (e) => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  minutes = Number(b.dataset.m);
+  $('customMin').value = '';
+  document.querySelectorAll('#chips .chip').forEach((c) => c.setAttribute('aria-pressed', c === b));
+  if (state) render();
+};
+$('customMin').oninput = (e) => {
+  const v = Math.round(Number(e.target.value));
+  minutes = v >= 1 && v <= 240 ? v : 0;
+  document.querySelectorAll('#chips .chip').forEach((c) => c.setAttribute('aria-pressed', 'false'));
+  if (state) render();
+};
+
+/* ---------- schedules ---------- */
+const DAY = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
+const DAY_LONG = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+let mode = 'once';
+const pickedDays = new Set();
+let pendingDelete = null;
+
+function localISO(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function tomorrow() { const d = new Date(); d.setDate(d.getDate() + 1); return localISO(d); }
+$('sDate').value = tomorrow();
+$('sDate').min = localISO(new Date());
+
+function daysLabel(s) {
+  if (s.date) {
+    const d = new Date(+s.date.slice(0, 4), +s.date.slice(4, 6) - 1, +s.date.slice(6, 8));
+    const dd = localISO(d);
+    const rel = dd === localISO(new Date()) ? 'היום' : dd === tomorrow() ? 'מחר' : `יום ${DAY_LONG[d.getDay()]}`;
+    return `פעם אחת, ${rel} ${d.getDate()}.${d.getMonth() + 1}`;
+  }
+  if (s.loops === '1111111') return 'כל יום';
+  if (s.loops === '1111100') return 'ראשון עד חמישי';
+  return [...s.loops].map((b, i) => (b === '1' ? DAY[i] : null)).filter(Boolean).join(' ');
+}
+
+function renderSchedules(list) {
+  const ul = $('schedList');
+  ul.removeAttribute('aria-busy');
+  ul.innerHTML = '';
+  if (!list.length) { ul.innerHTML = '<li class="empty">אין עדיין תזמונים.</li>'; return; }
+  for (const s of list) {
+    const li = document.createElement('li');
+    li.className = s.enabled ? '' : 'off';
+    li.innerHTML = `
+      <div class="info"><span class="when"></span><span class="days-l"></span></div>
+      <label class="sw" aria-label="פעיל"><input type="checkbox"><span></span></label>
+      <button class="del" type="button">מחק</button>`;
+    li.querySelector('.when').textContent = `${s.start}–${s.end || '?'}`;
+    li.querySelector('.days-l').textContent = daysLabel(s);
+    const cb = li.querySelector('input');
+    cb.checked = s.enabled;
+    cb.onchange = () => schedAct({ action: 'toggleSchedule', id: s.id, enable: cb.checked });
+    const del = li.querySelector('.del');
+    del.onclick = () => {
+      if (pendingDelete === s.id) return schedAct({ action: 'deleteSchedule', id: s.id });
+      pendingDelete = s.id; del.textContent = 'למחוק?';
+      setTimeout(() => { if (pendingDelete === s.id) { pendingDelete = null; del.textContent = 'מחק'; } }, 3000);
+    };
+    ul.appendChild(li);
+  }
+}
+
+async function schedAct(body) {
+  $('err').textContent = '';
+  $('schedSave').disabled = true;
+  try {
+    const data = await api(body);
+    pendingDelete = null;
+    renderSchedules(data.schedules || []);
+    return true;
+  } catch (e) {
+    if (e.message !== 'pin') $('err').textContent = e.message;
+    return false;
+  } finally {
+    $('schedSave').disabled = false;
+  }
+}
+const loadSchedules = () => schedAct({ action: 'schedules' });
+$('rawBtn').onclick = async () => {
+  $('rawSched').classList.remove('hidden');
+  $('rawSched').textContent = 'טוען…';
+  try { $('rawSched').textContent = JSON.stringify(await api({ action: 'rawSchedules' }), null, 2); }
+  catch (e) { $('rawSched').textContent = e.message; }
+};
+
+$('seg').onclick = (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  mode = b.dataset.mode;
+  document.querySelectorAll('#seg button').forEach((x) => x.setAttribute('aria-pressed', x === b));
+  $('dateBox').classList.toggle('hidden', mode !== 'once');
+  $('days').classList.toggle('hidden', mode !== 'repeat');
+};
+$('days').onclick = (e) => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  const d = +b.dataset.d;
+  pickedDays.has(d) ? pickedDays.delete(d) : pickedDays.add(d);
+  b.setAttribute('aria-pressed', pickedDays.has(d));
+};
+$('schedForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const start = $('sStart').value, end = $('sEnd').value;
+  if (start === end) { $('err').textContent = 'שעת הכיבוי צריכה להיות שונה משעת ההדלקה'; return; }
+  const body = { action: 'addSchedule', start, end };
+  if (mode === 'repeat') {
+    if (!pickedDays.size) { $('err').textContent = 'בחר לפחות יום אחד'; return; }
+    body.days = [...pickedDays];
+  } else {
+    if (!$('sDate').value) { $('err').textContent = 'בחר תאריך'; return; }
+    body.date = $('sDate').value;
+  }
+  if (await schedAct(body)) {
+    pickedDays.clear();
+    document.querySelectorAll('#days .chip').forEach((c) => c.setAttribute('aria-pressed', 'false'));
+  }
+};
+
+
+/* ---------- light cord ---------- */
+(() => {
+  const cord = $('cord'), bead = $('bead'), root = document.documentElement;
+  const meta = document.querySelector('meta[name=theme-color]');
+  const sync = () => {
+    const light = root.dataset.theme === 'light';
+    bead.setAttribute('aria-pressed', light);
+    meta.setAttribute('content', light ? '#e8e3db' : '#11161b');
+  };
+  sync();
+  function toggle() {
+    const light = root.dataset.theme !== 'light';
+    if (light) root.dataset.theme = 'light'; else delete root.dataset.theme;
+    store.set('boiler-theme', light ? 'light' : 'dark');
+    sync();
+    if (!reduced) { const f = $('flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
+    try { navigator.vibrate && navigator.vibrate([12, 40, 12]); } catch {}
+  }
+  let y0 = null, pull = 0;
+  const setPull = (px) => { pull = px; cord.style.setProperty('--pull', px + 'px'); };
+  bead.addEventListener('pointerdown', (e) => { y0 = e.clientY; cord.classList.add('drag'); bead.setPointerCapture(e.pointerId); });
+  bead.addEventListener('pointermove', (e) => {
+    if (y0 === null) return;
+    const d = Math.max(0, e.clientY - y0);
+    setPull(d < 60 ? d : 60 + (d - 60) * .3); // gets stiff past the click point
+  });
+  const release = () => {
+    if (y0 === null) return;
+    const pulled = pull;
+    y0 = null; cord.classList.remove('drag'); setPull(0);
+    if (pulled > 40) toggle();
+    else if (pulled < 4) { // a tap: play a short pull so it still feels like a cord
+      setPull(48); setTimeout(() => { setPull(0); toggle(); }, 160);
+    }
+  };
+  bead.addEventListener('pointerup', release);
+  bead.addEventListener('pointercancel', release);
+  bead.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPull(48); setTimeout(() => { setPull(0); toggle(); }, 160); } });
+  bead.addEventListener('click', (e) => e.preventDefault());
+  if (!store.get('boiler-theme')) { cord.classList.add('hint'); setTimeout(() => cord.classList.remove('hint'), 4000); }
+})();
+
+/* ---------- pin + startup ---------- */
+function showPin(msg) {
+  $('app').classList.add('hidden');
+  $('pinView').classList.remove('hidden');
+  $('pinErr').textContent = msg || '';
+  $('pinInput').value = '';
+  $('pinInput').focus();
+}
+$('pinView').onsubmit = (e) => {
+  e.preventDefault();
+  pin = $('pinInput').value.trim();
+  store.set('boiler-pin', pin);
+  start();
+};
+function start() {
+  $('pinView').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  refresh();
+  loadSchedules();
+}
+
+setInterval(() => {
+  if (state && state.on && remaining > 0) {
+    remaining--;
+    if (remaining === 0) setTimeout(refresh, 2000);
+    render();
+  }
+}, 1000);
+setInterval(() => { if (pin && !busy && !document.hidden) refresh(); }, 20000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && pin) { refresh(); drops.wake(); } });
+
+pin ? start() : showPin();
+}
+</script>
+</body>
+</html>
