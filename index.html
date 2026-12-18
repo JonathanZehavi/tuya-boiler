@@ -793,8 +793,16 @@ const notif = (() => {
       () => ok(null), { timeout: 12000, maximumAge: 3600000 });
   });
 
-  function showOn(hasLocation) {
-    text(hasLocation ? 'ההתראות פעילות בטלפון הזה.' : 'ההתראות פעילות. בלי מיקום לא אדע אם היה שמש באזור שלך.');
+  async function showOn(hasLocation) {
+    let msg = hasLocation ? 'ההתראות פעילות בטלפון הזה.' : 'ההתראות פעילות. בלי מיקום לא אדע אם היה שמש באזור שלך.';
+    try {
+      const st = await pushApi({ action: 'status' });
+      if (st.scheduler && !st.scheduler.ok && st.scheduler.reason === 'no-qstash') msg += ' חסר שירות התזמון בוורסל, ולכן הבדיקה ברקע לא רצה.';
+      else if (st.scheduler && !st.scheduler.ok) msg += ' שגיאה בהפעלת הבדיקה ברקע: ' + st.scheduler.reason;
+      else if (st.last && st.last.at) msg += ` בדיקה ברקע אחרונה: ${new Date(st.last.at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}.`;
+      else msg += ' הבדיקה ברקע עוד לא רצה.';
+    } catch {}
+    text(msg);
     $('notifBtn').textContent = 'רשום את הטלפון מחדש';
     $('notifBtn').classList.remove('go'); $('notifBtn').classList.add('save');
     $('notifTest').classList.remove('hidden');

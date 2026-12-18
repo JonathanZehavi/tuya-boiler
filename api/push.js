@@ -23,7 +23,8 @@ module.exports = async (req, res) => {
       return res.json({ ok: true, hasLocation: true });
     }
     if (action === 'status') {
-      return res.json({ subs: (await push.subs()).length, hasLocation: Boolean(await store.getJSON('loc')), last: await store.getJSON('last') });
+      const scheduler = await require('../lib/scheduler').ensureSchedule().catch((e) => ({ ok: false, reason: e.message }));
+      return res.json({ subs: (await push.subs()).length, hasLocation: Boolean(await store.getJSON('loc')), last: await store.getJSON('last'), scheduler });
     }
     if (action === 'unsubscribe') { await push.removeSub(subscription && subscription.endpoint); return res.json({ ok: true }); }
     if (action === 'test') {
