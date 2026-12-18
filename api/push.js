@@ -27,8 +27,8 @@ module.exports = async (req, res) => {
     }
     if (action === 'unsubscribe') { await push.removeSub(subscription && subscription.endpoint); return res.json({ ok: true }); }
     if (action === 'test') {
-      const sent = await push.notifyAll({ title: 'הדוד', body: 'התראות פועלות. ככה ייראו ההתראות מהדוד.', tag: 'test' });
-      return res.json({ sent });
+      const r = await push.notifyAll({ title: 'הדוד', body: 'התראות פועלות. ככה ייראו ההתראות מהדוד.', tag: 'test' });
+      return res.json(r);
     }
     return res.status(400).json({ message: 'פעולה לא מוכרת' });
   } catch (e) {

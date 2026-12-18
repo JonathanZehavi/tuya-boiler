@@ -795,7 +795,8 @@ const notif = (() => {
 
   function showOn(hasLocation) {
     text(hasLocation ? 'ההתראות פעילות בטלפון הזה.' : 'ההתראות פעילות. בלי מיקום לא אדע אם היה שמש באזור שלך.');
-    $('notifBtn').classList.add('hidden');
+    $('notifBtn').textContent = 'רשום את הטלפון מחדש';
+    $('notifBtn').classList.remove('go'); $('notifBtn').classList.add('save');
     $('notifTest').classList.remove('hidden');
     $('notifLoc').classList.toggle('hidden', hasLocation);
   }
@@ -834,7 +835,12 @@ const notif = (() => {
     finally { $('notifBtn').disabled = false; }
   };
   $('notifTest').onclick = async () => {
-    try { const r = await pushApi({ action: 'test' }); text(r.sent ? 'נשלחה התראת בדיקה.' : 'לא נמצא מכשיר רשום. לחץ שוב על הפעלת התראות.'); }
+    try {
+      const r = await pushApi({ action: 'test' });
+      if (r.sent) text('נשלחה התראת בדיקה.');
+      else if (!r.total) text('לא נמצא מכשיר רשום. לחץ שוב על הפעלת התראות.');
+      else text('השליחה נכשלה: ' + (r.errors || []).join(' / '));
+    }
     catch (e) { text(e.message); }
   };
   $('notifLoc').onclick = async () => {
