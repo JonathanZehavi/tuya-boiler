@@ -797,10 +797,9 @@ const notif = (() => {
     let msg = hasLocation ? 'ההתראות פעילות בטלפון הזה.' : 'ההתראות פעילות. בלי מיקום לא אדע אם היה שמש באזור שלך.';
     try {
       const st = await pushApi({ action: 'status' });
-      if (st.scheduler && !st.scheduler.ok && st.scheduler.reason === 'no-qstash') msg += ' חסר שירות התזמון בוורסל, ולכן הבדיקה ברקע לא רצה.';
-      else if (st.scheduler && !st.scheduler.ok) msg += ' שגיאה בהפעלת הבדיקה ברקע: ' + st.scheduler.reason;
-      else if (st.last && st.last.at) msg += ` בדיקה ברקע אחרונה: ${new Date(st.last.at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}.`;
-      else msg += ' הבדיקה ברקע עוד לא רצה.';
+      if (st.scheduler && !st.scheduler.ok && !/^no-/.test(st.scheduler.reason)) msg += ' שגיאה בהפעלת הבדיקה ברקע: ' + st.scheduler.reason;
+      else if (st.last && st.last.at) msg += (Date.now() - st.last.at > 20 * 60000 ? ' הבדיקה ברקע לא רצה כבר יותר מ־20 דקות.' : '') + ` בדיקה ברקע אחרונה: ${new Date(st.last.at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}.`;
+      else msg += ' הבדיקה ברקע עוד לא רצה, ולכן התראות על הדלקה וכיבוי לא יישלחו.';
     } catch {}
     text(msg);
     $('notifBtn').textContent = 'רשום את הטלפון מחדש';
