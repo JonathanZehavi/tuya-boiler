@@ -26,8 +26,9 @@ function todays(schedules, now) {
   return schedules.filter((s) => s.enabled !== false && (s.date ? s.date === now.ymd : s.loops && s.loops[now.wd] === '1'));
 }
 
-async function onOffChange(state, prev, schedules, now, notify) {
+async function onOffChange(state, prev, getSchedules, now, notify) {
   if (!prev || prev.on === state.on) return;
+  const schedules = await getSchedules();
   const app = await store.getJSON('appAction');
   const ours = app && Date.now() - app.at < APP_GRACE_MS;
   const today = todays(schedules, now);
@@ -54,14 +55,14 @@ async function onOffChange(state, prev, schedules, now, notify) {
   }
 }
 
-async function noSunSuggestion(state, schedules, now, notify) {
+async function noSunSuggestion(state, getSchedules, now, notify) {
   if (now.hour < SUN_CHECK_HOUR || now.hour >= SUN_CHECK_HOUR + 3) return;
   const loc = await store.getJSON('loc');
   if (!loc) return;
   if (!(await store.once(`sun:${now.date}`, 86400))) return; // once a day
   if (state.on || state.countdown > 0) return;
   // a schedule still ahead today will heat the water anyway
-  if (todays(schedules, now).some((s) => toMin(s.start) > now.min)) return;
+  if (todays(await getSchedules(), now).some((s) => toMin(s.start) > now.min)) return;
 
   const url = `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}` +
     `&daily=sunshine_duration&timezone=${encodeURIComponent(tuya.TZ)}&forecast_days=1`;
@@ -77,7 +78,7 @@ async function noSunSuggestion(state, schedules, now, notify) {
   });
 }
 
-async function habitReminder(state, schedules, now, notify) {
+async function habitReminder(state, getSchedules, now, notify) {
   if (state.on || state.countdown > 0) return;
   const log = (await store.getJSON('onLog')) || [];
   // the same weekday in each of the last 3 weeks
@@ -90,7 +91,7 @@ async function habitReminder(state, schedules, now, notify) {
   const hits = weeks.map((d) => log.filter((e) => e.d === d && e.m >= now.min && e.m <= now.min + 20).map((e) => e.m)).filter((a) => a.length);
   if (hits.length < 2) return;
   const usual = Math.min(...hits.flat());
-  if (todays(schedules, now).some((s) => near(toMin(s.start), usual, 30))) return;
+  if (todays(await getSchedules(), now).some((s) => near(toMin(s.start), usual, 30))) return;
   if (!(await store.once(`habit:${now.date}:${Math.floor(usual / 30)}`, 86400))) return;
   await notify({
     title: 'להדליק את הדוד?',
@@ -102,7 +103,8 @@ async function habitReminder(state, schedules, now, notify) {
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   if (!store.enabled) return res.status(503).json({ message: 'store not configured' });
-  if (!(await store.once('tick:lock', 100))) return res.json({ skipped: 'too soon' });
+  // Tuya's free plan has ~26,000 API calls a month: at most 1 check per ~5 minutes
+  if (!(await store.once('tick:lock', 280))) return res.json({ skipped: 'too soon' });
 
   const push = require('../lib/push');
   const sent = [];
@@ -112,16 +114,21 @@ module.exports = async (req, res) => {
 
   let state;
   try { state = await tuya.readState(); } catch (e) { return res.status(502).json({ message: e.message }); }
-  let schedules = [];
-  try { schedules = await tuya.listSchedules(); } catch (e) { errors.push('schedules: ' + e.message); }
+  // schedules cost an API call: fetch them only when a check needs them, once per tick
+  let cache = null;
+  const getSchedules = async () => {
+    if (cache) return cache;
+    try { cache = await tuya.listSchedules(); } catch (e) { errors.push('schedules: ' + e.message); cache = []; }
+    return cache;
+  };
 
   const prev = await store.getJSON('last');
   await store.setJSON('last', { on: state.on, countdown: state.countdown, at: Date.now() });
 
   for (const [name, fn] of [['change', onOffChange], ['sun', noSunSuggestion], ['habit', habitReminder]]) {
     try {
-      if (name === 'change') await fn(state, prev, schedules, now, notify);
-      else await fn(state, schedules, now, notify);
+      if (name === 'change') await fn(state, prev, getSchedules, now, notify);
+      else await fn(state, getSchedules, now, notify);
     } catch (e) { errors.push(`${name}: ${e.message}`); }
   }
   return res.json({ ok: true, now, on: state.on, sent, errors });

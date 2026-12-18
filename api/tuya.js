@@ -48,10 +48,17 @@ async function tuyaRequest(method, path, body, token) {
   return json.result;
 }
 
+// The token lives ~2 hours. Each serverless instance starts empty, so keep it in
+// Redis too: the free Tuya plan allows only ~26,000 API calls a month.
 async function getToken() {
   if (cachedToken && cachedToken.expiresAt > Date.now() + 60_000) return cachedToken.value;
+  if (store.enabled) {
+    const saved = await store.getJSON('tuyaToken').catch(() => null);
+    if (saved && saved.expiresAt > Date.now() + 60_000) { cachedToken = saved; return saved.value; }
+  }
   const result = await tuyaRequest('GET', '/v1.0/token?grant_type=1');
   cachedToken = { value: result.access_token, expiresAt: Date.now() + result.expire_time * 1000 };
+  if (store.enabled) await store.setJSON('tuyaToken', cachedToken, Math.max(60, result.expire_time - 60)).catch(() => {});
   return cachedToken.value;
 }
 
@@ -63,6 +70,7 @@ async function call(method, path, body) {
     // token expired/invalid: refresh once
     if (e.code === 1010 || e.code === 1011) {
       cachedToken = null;
+      if (store.enabled) await store.cmd('DEL', 'tuyaToken').catch(() => {});
       return tuyaRequest(method, path, body, await getToken());
     }
     throw e;
@@ -70,10 +78,9 @@ async function call(method, path, body) {
 }
 
 async function readState() {
-  const [info, status] = await Promise.all([
-    call('GET', `/v1.0/devices/${TUYA_DEVICE_ID}`),
-    call('GET', `/v1.0/iot-03/devices/${TUYA_DEVICE_ID}/status`),
-  ]);
+  // the device details already carry its status: 1 API call instead of 2
+  const info = await call('GET', `/v1.0/devices/${TUYA_DEVICE_ID}`);
+  const status = Array.isArray(info.status) ? info.status : await call('GET', `/v1.0/iot-03/devices/${TUYA_DEVICE_ID}/status`);
   const byCode = Object.fromEntries(status.map((s) => [s.code, s.value]));
   return {
     name: info.name,
