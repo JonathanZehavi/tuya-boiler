@@ -2,6 +2,7 @@
 // Keeps the access secret on the server and checks a PIN so a stranger
 // with the URL can't switch the boiler.
 const crypto = require('crypto');
+const store = require('../lib/store');
 
 const {
   TUYA_ACCESS_ID,
@@ -204,7 +205,7 @@ module.exports = async (req, res) => {
 
   try {
     const { action, minutes } = req.body || {};
-    if (action && action.endsWith('Schedule') || action === 'schedules') {
+    if (action && /Schedules?$/.test(action)) {
       const b = req.body;
       if (action === 'rawSchedules') return res.status(200).json({ raw: await call('GET', timersPath()), offset: tzOffset() });
       if (action === 'addSchedule') await addSchedule(b);
@@ -223,6 +224,8 @@ module.exports = async (req, res) => {
         await send([{ code: COUNTDOWN_CODE, value: m * 60 }]);
       } else if (action === 'cancel') await send([{ code: COUNTDOWN_CODE, value: 0 }]);
       else return res.status(400).json({ error: 'action' });
+      // remember what the site did, so the background check doesn't notify about it
+      if (store.enabled) await store.setJSON('appAction', { action, at: Date.now() }).catch(() => {});
       // give the device a moment to report the new state
       await new Promise((r) => setTimeout(r, 800));
     }
@@ -231,3 +234,7 @@ module.exports = async (req, res) => {
     return res.status(e.status || 502).json({ error: 'tuya', code: e.code, message: e.message });
   }
 };
+
+module.exports.readState = readState;
+module.exports.listSchedules = listSchedules;
+module.exports.TZ = TZ;

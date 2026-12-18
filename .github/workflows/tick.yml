@@ -1,0 +1,17 @@
+# Calls the site's background check every 5 minutes (GitHub may run it a few minutes late).
+name: boiler-tick
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ping the site
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          if [ -z "$SITE_URL" ]; then echo "SITE_URL repository variable is not set"; exit 0; fi
+          curl -sS -m 60 "$SITE_URL/api/tick"; echo

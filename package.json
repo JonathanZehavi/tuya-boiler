@@ -1,0 +1,7 @@
+{
+  "name": "tuya-boiler",
+  "private": true,
+  "dependencies": {
+    "web-push": "^3.6.7"
+  }
+}

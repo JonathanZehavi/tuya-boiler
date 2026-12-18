@@ -406,6 +406,15 @@
     </form>
   </section>
 
+  <!-- ===== notifications ===== -->
+  <section class="panel" id="notifBox">
+    <h2>התראות</h2>
+    <p id="notifText">כשהדוד נדלק או כבה לבד, כשלא היה שמש היום, וכשאתה בדרך כלל מדליק ואין טיימר.</p>
+    <button class="go" id="notifBtn" type="button">הפעל התראות</button>
+    <button class="save hidden" id="notifTest" type="button">שלח התראת בדיקה</button>
+    <button class="save hidden" id="notifLoc" type="button">עדכן מיקום לבדיקת השמש</button>
+  </section>
+
   <details id="tech">
     <summary>פרטים טכניים</summary>
     <pre id="raw"></pre>
@@ -761,6 +770,81 @@ $('schedForm').onsubmit = async (e) => {
   if (!store.get('boiler-theme')) { cord.classList.add('hint'); setTimeout(() => cord.classList.remove('hint'), 4000); }
 })();
 
+
+/* ---------- notifications ---------- */
+const notif = (() => {
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  let reg = null;
+  const text = (t) => { $('notifText').textContent = t; };
+
+  async function pushApi(body) {
+    const res = await fetch('/api/push', { method: 'POST', headers: { 'x-pin': pin || '', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'שגיאה בהגדרת ההתראות');
+    return data;
+  }
+  const b64 = (s) => { const p = '='.repeat((4 - s.length % 4) % 4); const raw = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, (c) => c.charCodeAt(0)); };
+  const where = () => new Promise((ok) => {
+    if (!navigator.geolocation) return ok(null);
+    navigator.geolocation.getCurrentPosition(
+      (p) => ok({ lat: +p.coords.latitude.toFixed(3), lon: +p.coords.longitude.toFixed(3) }), // ~100m is plenty for weather
+      () => ok(null), { timeout: 12000, maximumAge: 3600000 });
+  });
+
+  function showOn(hasLocation) {
+    text(hasLocation ? 'ההתראות פעילות בטלפון הזה.' : 'ההתראות פעילות. בלי מיקום לא אדע אם היה שמש באזור שלך.');
+    $('notifBtn').classList.add('hidden');
+    $('notifTest').classList.remove('hidden');
+    $('notifLoc').classList.toggle('hidden', hasLocation);
+  }
+
+  async function init() {
+    if (!supported) {
+      $('notifBtn').classList.add('hidden');
+      text(isIOS && !standalone
+        ? 'באייפון התראות עובדות רק כשפותחים את האתר מהאייקון במסך הבית. הוסף אותו דרך כפתור השיתוף, ופתח משם.'
+        : 'הדפדפן הזה לא תומך בהתראות.');
+      return;
+    }
+    try { reg = await navigator.serviceWorker.register('/sw.js'); } catch { return; }
+    const sub = await reg.pushManager.getSubscription();
+    if (sub && Notification.permission === 'granted') {
+      try { const st = await pushApi({ action: 'subscribe', subscription: sub.toJSON() }); showOn(st.hasLocation); } catch (e) { text(e.message); }
+    } else if (Notification.permission === 'denied') {
+      $('notifBtn').classList.add('hidden');
+      text('ההתראות חסומות. אפשר להפעיל אותן בהגדרות הטלפון, תחת התראות.');
+    }
+  }
+
+  $('notifBtn').onclick = async () => {
+    $('notifBtn').disabled = true;
+    try {
+      const perm = await Notification.requestPermission(); // must run right after the tap
+      if (perm !== 'granted') { text('לא אישרת התראות. אפשר לשנות את זה בהגדרות הטלפון.'); return; }
+      const { publicKey } = await pushApi({ action: 'key' });
+      reg = reg || await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(publicKey) });
+      text('מבקש מיקום כדי לבדוק כמה שמש היה באזור שלך…');
+      const loc = await where();
+      const st = await pushApi({ action: 'subscribe', subscription: sub.toJSON(), ...(loc || {}) });
+      showOn(st.hasLocation);
+    } catch (e) { text(e.message); }
+    finally { $('notifBtn').disabled = false; }
+  };
+  $('notifTest').onclick = async () => {
+    try { const r = await pushApi({ action: 'test' }); text(r.sent ? 'נשלחה התראת בדיקה.' : 'לא נמצא מכשיר רשום. לחץ שוב על הפעלת התראות.'); }
+    catch (e) { text(e.message); }
+  };
+  $('notifLoc').onclick = async () => {
+    const loc = await where();
+    if (!loc) { text('לא הצלחתי לקבל מיקום. בדוק שהרשית גישה למיקום.'); return; }
+    try { await pushApi({ action: 'location', ...loc }); showOn(true); } catch (e) { text(e.message); }
+  };
+  return { init };
+})();
+
 /* ---------- pin + startup ---------- */
 function showPin(msg) {
   $('app').classList.add('hidden');
@@ -780,6 +864,7 @@ function start() {
   $('app').classList.remove('hidden');
   refresh();
   loadSchedules();
+  notif.init();
 }
 
 setInterval(() => {
