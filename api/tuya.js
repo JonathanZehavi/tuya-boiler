@@ -205,7 +205,7 @@ module.exports = async (req, res) => {
 
   try {
     const { action, minutes } = req.body || {};
-    if (action && /Schedules?$/.test(action)) {
+    if (action && /schedules?$/i.test(action)) {
       const b = req.body;
       if (action === 'rawSchedules') return res.status(200).json({ raw: await call('GET', timersPath()), offset: tzOffset() });
       if (action === 'addSchedule') await addSchedule(b);
