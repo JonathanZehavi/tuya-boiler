@@ -193,6 +193,24 @@ function send(commands) {
   return call('POST', `/v1.0/iot-03/devices/${TUYA_DEVICE_ID}/commands`, { commands });
 }
 
+// one switch action, shared by the site and the widget
+async function perform(action, minutes) {
+  if (action === 'on') await send([{ code: SWITCH_CODE, value: true }]);
+  else if (action === 'off') await send([{ code: SWITCH_CODE, value: false }, { code: COUNTDOWN_CODE, value: 0 }]);
+  else if (action === 'timer') {
+    const m = Math.round(Number(minutes));
+    if (!(m >= 1 && m <= 240)) throw Object.assign(new Error('בין 1 ל־240 דקות'), { status: 400 });
+    // Boiler switch: turn on, countdown flips it off when it reaches zero.
+    await send([{ code: SWITCH_CODE, value: true }]);
+    await send([{ code: COUNTDOWN_CODE, value: m * 60 }]);
+  } else if (action === 'cancel') await send([{ code: COUNTDOWN_CODE, value: 0 }]);
+  else throw Object.assign(new Error('פעולה לא מוכרת'), { status: 400 });
+  // remember who did it, so the background check doesn't notify about it
+  if (store.enabled) await store.setJSON('appAction', { action, at: Date.now() }).catch(() => {});
+  // give the device a moment to report the new state
+  await new Promise((r) => setTimeout(r, 800));
+}
+
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
 
@@ -214,20 +232,8 @@ module.exports = async (req, res) => {
       return res.status(200).json({ schedules: await listSchedules() });
     }
     if (req.method === 'POST') {
-      if (action === 'on') await send([{ code: SWITCH_CODE, value: true }]);
-      else if (action === 'off') await send([{ code: SWITCH_CODE, value: false }, { code: COUNTDOWN_CODE, value: 0 }]);
-      else if (action === 'timer') {
-        const m = Math.round(Number(minutes));
-        if (!(m >= 1 && m <= 240)) return res.status(400).json({ error: 'minutes', message: 'בין 1 ל־240 דקות' });
-        // Boiler switch: turn on, countdown flips it off when it reaches zero.
-        await send([{ code: SWITCH_CODE, value: true }]);
-        await send([{ code: COUNTDOWN_CODE, value: m * 60 }]);
-      } else if (action === 'cancel') await send([{ code: COUNTDOWN_CODE, value: 0 }]);
-      else return res.status(400).json({ error: 'action' });
-      // remember what the site did, so the background check doesn't notify about it
-      if (store.enabled) await store.setJSON('appAction', { action, at: Date.now() }).catch(() => {});
-      // give the device a moment to report the new state
-      await new Promise((r) => setTimeout(r, 800));
+      if (action && action.startsWith('widget')) return res.status(200).json(await require('./widget').manage(action));
+      await perform(action, minutes);
     }
     return res.status(200).json(await readState());
   } catch (e) {
@@ -238,3 +244,4 @@ module.exports = async (req, res) => {
 module.exports.readState = readState;
 module.exports.listSchedules = listSchedules;
 module.exports.TZ = TZ;
+module.exports.perform = perform;

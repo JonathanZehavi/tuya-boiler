@@ -415,6 +415,15 @@
     <button class="save hidden" id="notifLoc" type="button">עדכן מיקום לבדיקת השמש</button>
   </section>
 
+  <!-- ===== widget pairing ===== -->
+  <section class="panel" id="wBox">
+    <h2>ווידג׳ט במסך הבית</h2>
+    <p id="wText">אין ווידג׳ט מחובר.</p>
+    <button class="go hidden" id="wApprove" type="button">אשר את הווידג׳ט</button>
+    <button class="save" id="wCheck" type="button">בדוק אם ווידג׳ט מחכה לאישור</button>
+    <button class="ghost hidden" id="wRevoke" type="button">נתק את כל הווידג׳טים</button>
+  </section>
+
   <details id="tech">
     <summary>פרטים טכניים</summary>
     <pre id="raw"></pre>
@@ -858,6 +867,31 @@ const notif = (() => {
   return { init };
 })();
 
+/* ---------- widget pairing ---------- */
+const wpair = (() => {
+  function show(r) {
+    $('wApprove').classList.toggle('hidden', !r.pending);
+    $('wRevoke').classList.toggle('hidden', !r.count);
+    $('wText').innerHTML = '';
+    if (r.pending) {
+      $('wText').append('ווידג׳ט מבקש להתחבר עם הקוד ');
+      const b = document.createElement('b'); b.textContent = r.pending; $('wText').append(b);
+      $('wText').append('. אשר רק אם זה הקוד שמופיע בווידג׳ט.');
+    } else $('wText').textContent = r.count ? `ווידג׳טים מחוברים: ${r.count}.` : 'אין ווידג׳ט מחובר.';
+  }
+  async function run(action) {
+    try { show(await api({ action })); } catch (e) { if (e.message !== 'pin') $('wText').textContent = e.message; }
+  }
+  $('wCheck').onclick = () => run('widgetPending');
+  $('wApprove').onclick = () => run('widgetApprove');
+  let armed = false;
+  $('wRevoke').onclick = () => {
+    if (!armed) { armed = true; $('wRevoke').textContent = 'בטוח? לחץ שוב'; setTimeout(() => { armed = false; $('wRevoke').textContent = 'נתק את כל הווידג׳טים'; }, 3000); return; }
+    armed = false; $('wRevoke').textContent = 'נתק את כל הווידג׳טים'; run('widgetRevoke');
+  };
+  return { init: () => run('widgetPending') };
+})();
+
 /* ---------- pin + startup ---------- */
 function showPin(msg) {
   $('app').classList.add('hidden');
@@ -878,6 +912,7 @@ function start() {
   refresh();
   loadSchedules();
   notif.init();
+  wpair.init();
 }
 
 setInterval(() => {
