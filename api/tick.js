@@ -133,11 +133,11 @@ async function habitReminder(state, getSchedules, now, notify) {
   });
 }
 
-module.exports = async (req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
-  if (!store.enabled) return res.status(503).json({ message: 'store not configured' });
+// The whole check. Called by the scheduler, and also (as a backup) whenever the widget refreshes.
+async function runTick() {
+  if (!store.enabled) return { status: 503, message: 'store not configured' };
   // Tuya's free plan has ~26,000 API calls a month: at most 1 check per ~5 minutes
-  if (!(await store.once('tick:lock', 280))) return res.json({ skipped: 'too soon' });
+  if (!(await store.once('tick:lock', 280))) return { skipped: 'too soon' };
 
   const push = require('../lib/push');
   const sent = [];
@@ -146,15 +146,14 @@ module.exports = async (req, res) => {
   const errors = [];
 
   let state;
-  try { state = await tuya.readState(); } catch (e) { return res.status(502).json({ message: e.message }); }
-  // schedules cost an API call: fetch them only when a check needs them, once per tick
+  try { state = await tuya.readState(); } catch (e) { return { status: 502, message: e.message }; }
+  // schedules are read only when a check needs them, once per run
   let cache = null;
   const getSchedules = async () => {
     if (cache) return cache;
     try { cache = await tuya.listSchedules(); } catch (e) { errors.push('schedules: ' + e.message); cache = []; }
     return cache;
   };
-
   const prev = await store.getJSON('last');
 
   for (const [name, fn] of [['change', onOffChange], ['schedules', runSchedules], ['sun', noSunSuggestion], ['habit', habitReminder]]) {
@@ -165,5 +164,12 @@ module.exports = async (req, res) => {
   }
   // saved after the checks, so a schedule that just started doesn't look like an outside change next time
   await store.setJSON('last', { on: state.on, countdown: state.countdown, at: Date.now() });
-  return res.json({ ok: true, now, on: state.on, sent, errors });
+  return { ok: true, now, on: state.on, sent, errors };
+}
+
+module.exports = async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const r = await runTick();
+  return res.status(r.status || 200).json(r);
 };
+module.exports.runTick = runTick;

@@ -47,6 +47,8 @@ module.exports = async (req, res) => {
       return res.status(200).json({ paired: false, code: p && p.h === hash(id) ? p.code : null });
     }
     if (req.method === 'POST' && body.action && body.action !== 'pair') await tuya.perform(body.action, body.minutes);
+    // backup for the scheduler: a widget refresh also runs the background check (rate limited inside)
+    else await require('./tick').runTick().catch(() => {});
     const s = await tuya.readState();
     return res.json({ paired: true, on: s.on, countdown: s.countdown, online: s.online, presets: PRESETS });
   } catch (e) {
