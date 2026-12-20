@@ -55,11 +55,36 @@ async function onOffChange(state, prev, getSchedules, now, notify) {
   } else {
     const s = today.find((x) => x.end && near(toMin(x.end), now.min, 12));
     let body = 'כובה מחוץ לאתר, באפליקציה של טויה או במפסק';
-    if (prev.countdown > 0) body = 'הטיימר הסתיים';
-    else if (s) body = `לפי התזמון ${s.start}–${s.end}`;
-    await logEvent(false, ours && app.action === 'off' ? 'מהאתר' : prev.countdown > 0 ? 'טיימר' : s ? `תזמון ${s.start}–${s.end}` : 'מחוץ לאתר');
+    if (s) body = `לפי התזמון ${s.start}–${s.end}`;
+    else if (prev.countdown > 0) body = 'הטיימר הסתיים';
+    await logEvent(false, ours && app.action === 'off' ? 'מהאתר' : s ? `תזמון ${s.start}–${s.end}` : prev.countdown > 0 ? 'טיימר' : 'מחוץ לאתר');
     if (ours && app.action === 'off') return;
     await notify({ title: 'הדוד כבה', body, tag: 'state' });
+  }
+}
+
+// Runs the schedules: turns the boiler on with a countdown that ends at the schedule's end.
+// Starts up to 5 minutes early (the check runs every ~5 minutes), or up to 20 late if a check was missed.
+async function runSchedules(state, getSchedules, now, notify) {
+  for (const s of todays(await getSchedules(), now)) {
+    const startM = toMin(s.start), dur = ((toMin(s.end) - startM + 1440) % 1440) || 1440;
+    if (now.min < startM - 5 || now.min > startM + 20) continue;
+    const left = startM + dur - now.min; // minutes until the schedule's end
+    if (left < 2) continue;
+    if (!(await store.once(`run:${s.id}:${now.date}`, 86400))) continue; // once a day per schedule
+    const runs = (await store.getJSON('schedRuns')) || [];
+    try {
+      if (!(state.on && state.countdown >= left * 60 - 120)) await tuya.perform('timer', left, 1440);
+      state.on = true; state.countdown = left * 60;
+      runs.push({ at: Date.now(), id: s.id, start: s.start, end: s.end, ok: true });
+      await logEvent(true, `תזמון ${s.start}–${s.end}`);
+      await notify({ title: 'הדוד נדלק', body: `לפי התזמון ${s.start}–${s.end}`, tag: 'state' });
+    } catch (e) {
+      await store.cmd('DEL', `run:${s.id}:${now.date}`).catch(() => {}); // let the next check try again
+      runs.push({ at: Date.now(), id: s.id, ok: false, error: e.message });
+      await notify({ title: 'התזמון לא הצליח להדליק את הדוד', body: `${s.start}–${s.end}: ${e.message}. אנסה שוב בבדיקה הבאה.`, tag: 'state' });
+    }
+    await store.setJSON('schedRuns', runs.slice(-30));
   }
 }
 
@@ -131,13 +156,14 @@ module.exports = async (req, res) => {
   };
 
   const prev = await store.getJSON('last');
-  await store.setJSON('last', { on: state.on, countdown: state.countdown, at: Date.now() });
 
-  for (const [name, fn] of [['change', onOffChange], ['sun', noSunSuggestion], ['habit', habitReminder]]) {
+  for (const [name, fn] of [['change', onOffChange], ['schedules', runSchedules], ['sun', noSunSuggestion], ['habit', habitReminder]]) {
     try {
       if (name === 'change') await fn(state, prev, getSchedules, now, notify);
       else await fn(state, getSchedules, now, notify);
     } catch (e) { errors.push(`${name}: ${e.message}`); }
   }
+  // saved after the checks, so a schedule that just started doesn't look like an outside change next time
+  await store.setJSON('last', { on: state.on, countdown: state.countdown, at: Date.now() });
   return res.json({ ok: true, now, on: state.on, sent, errors });
 };

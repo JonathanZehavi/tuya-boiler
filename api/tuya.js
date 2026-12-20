@@ -121,7 +121,7 @@ function flattenGroups(result) {
   return out;
 }
 
-async function listSchedules() {
+async function listTuyaSchedules() {
   // documented list endpoint (all categories); errors are shown, not swallowed
   const result = await call('GET', timersPath());
   const byId = {};
@@ -150,6 +150,20 @@ function nextDate(yyyymmdd) {
   return d.toISOString().slice(0, 10).replace(/-/g, '');
 }
 
+// ---- Schedules, run by our own background check (Tuya's cloud timers never fired).
+// Kept in Redis in the same shape the page already uses: {id, start, end, loops, date, enabled}.
+async function listSchedules() {
+  if (!store.enabled) throw Object.assign(new Error('צריך מסד נתונים לתזמונים'), { status: 503 });
+  let list = await store.getJSON('schedules');
+  if (!list) { // first use: bring over what was saved as Tuya timers
+    list = [];
+    try { list = (await listTuyaSchedules()).map(({ id, start, end, loops, date, enabled }) => ({ id, start, end: end || start, loops, date, enabled })); } catch {}
+    await store.setJSON('schedules', list);
+  }
+  return list.sort((a, b) => (a.start < b.start ? -1 : 1));
+}
+const saveSchedules = (list) => store.setJSON('schedules', list);
+
 async function addGroup(id, loops, instruct) {
   return call('POST', timersPath(), {
     category: CAT, loops, time_zone: tzOffset(), timezone_id: TZ, alias_name: `boiler|${id}`, instruct,
@@ -157,6 +171,18 @@ async function addGroup(id, loops, instruct) {
 }
 
 async function addSchedule({ start, end, days, date }) {
+  const hhmm = /^([01]\d|2[0-3]):[0-5]\d$/;
+  if (!hhmm.test(start) || !hhmm.test(end) || start === end) throw Object.assign(new Error('שעות לא תקינות'), { status: 400 });
+  const s = { id: Date.now().toString(36), start, end, enabled: true, loops: '0000000', date: null };
+  if (Array.isArray(days) && days.length) s.loops = [0, 1, 2, 3, 4, 5, 6].map((i) => (days.includes(i) ? '1' : '0')).join('');
+  else if (/^\d{4}-\d{2}-\d{2}$/.test(date || '')) s.date = date.replace(/-/g, '');
+  else throw Object.assign(new Error('צריך לבחור תאריך או ימים'), { status: 400 });
+  const list = await listSchedules();
+  list.push(s);
+  await saveSchedules(list);
+}
+
+async function addTuyaSchedule({ start, end, days, date }) {
   const hhmm = /^([01]\d|2[0-3]):[0-5]\d$/;
   if (!hhmm.test(start) || !hhmm.test(end) || start === end) throw Object.assign(new Error('שעות לא תקינות'), { status: 400 });
   const on = [{ code: SWITCH_CODE, value: true }];
@@ -182,18 +208,32 @@ async function addSchedule({ start, end, days, date }) {
 }
 
 async function findSchedule(id) {
-  const s = (await listSchedules()).find((x) => x.id === id);
+  const s = (await listTuyaSchedules()).find((x) => x.id === id);
   if (!s) throw Object.assign(new Error('התזמון לא נמצא'), { status: 404 });
   return s;
 }
 
 async function deleteSchedule(id) {
+  const list = await listSchedules();
+  if (!list.some((x) => x.id === id)) throw Object.assign(new Error('התזמון לא נמצא'), { status: 404 });
+  await saveSchedules(list.filter((x) => x.id !== id));
+}
+
+async function toggleSchedule(id, enable) {
+  const list = await listSchedules();
+  const s = list.find((x) => x.id === id);
+  if (!s) throw Object.assign(new Error('התזמון לא נמצא'), { status: 404 });
+  s.enabled = Boolean(enable);
+  await saveSchedules(list);
+}
+
+async function deleteTuyaSchedule(id) {
   for (const g of (await findSchedule(id)).groupIds) {
     await call('DELETE', `${timersPath()}/categories/${CAT}/groups/${g}`);
   }
 }
 
-async function toggleSchedule(id, enable) {
+async function toggleTuyaSchedule(id, enable) {
   for (const g of (await findSchedule(id)).groupIds) {
     await call('PUT', `${timersPath()}/categories/${CAT}/groups/${g}/status`, { value: enable ? '1' : '0' });
   }
@@ -217,12 +257,12 @@ async function history() {
 }
 
 // one switch action, shared by the site and the widget
-async function perform(action, minutes) {
+async function perform(action, minutes, maxMinutes = 240) {
   if (action === 'on') await send([{ code: SWITCH_CODE, value: true }]);
   else if (action === 'off') await send([{ code: SWITCH_CODE, value: false }, { code: COUNTDOWN_CODE, value: 0 }]);
   else if (action === 'timer') {
     const m = Math.round(Number(minutes));
-    if (!(m >= 1 && m <= 240)) throw Object.assign(new Error('בין 1 ל־240 דקות'), { status: 400 });
+    if (!(m >= 1 && m <= maxMinutes)) throw Object.assign(new Error(`בין 1 ל־${maxMinutes} דקות`), { status: 400 });
     // Boiler switch: turn on, countdown flips it off when it reaches zero.
     await send([{ code: SWITCH_CODE, value: true }]);
     await send([{ code: COUNTDOWN_CODE, value: m * 60 }]);
@@ -248,7 +288,7 @@ module.exports = async (req, res) => {
     const { action, minutes } = req.body || {};
     if (action && /schedules?$/i.test(action)) {
       const b = req.body;
-      if (action === 'rawSchedules') return res.status(200).json({ raw: await call('GET', timersPath()), offset: tzOffset() });
+      if (action === 'rawSchedules') return res.status(200).json({ ours: await listSchedules(), runs: await store.getJSON('schedRuns'), tuya: await call('GET', timersPath()).catch((e) => e.message), offset: tzOffset() });
       if (action === 'addSchedule') await addSchedule(b);
       else if (action === 'deleteSchedule') await deleteSchedule(b.id);
       else if (action === 'toggleSchedule') await toggleSchedule(b.id, b.enable);
