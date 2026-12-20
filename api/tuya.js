@@ -21,6 +21,9 @@ function hmac(str) {
 }
 
 async function tuyaRequest(method, path, body, token) {
+  // Tuya signs the URL with its query keys in alphabetical order
+  const [base, query] = path.split('?');
+  if (query) path = base + '?' + query.split('&').sort((x, y) => (x.split('=')[0] < y.split('=')[0] ? -1 : 1)).join('&');
   const t = Date.now().toString();
   const nonce = '';
   const bodyStr = body ? JSON.stringify(body) : '';
