@@ -26,6 +26,12 @@ function todays(schedules, now) {
   return schedules.filter((s) => s.enabled !== false && (s.date ? s.date === now.ymd : s.loops && s.loops[now.wd] === '1'));
 }
 
+async function logEvent(on, why) {
+  const ev = (await store.getJSON('events')) || [];
+  ev.push({ at: Date.now(), on, why });
+  await store.setJSON('events', ev.slice(-60));
+}
+
 async function onOffChange(state, prev, getSchedules, now, notify) {
   if (!prev || prev.on === state.on) return;
   const schedules = await getSchedules();
@@ -38,19 +44,21 @@ async function onOffChange(state, prev, getSchedules, now, notify) {
     const log = (await store.getJSON('onLog')) || [];
     log.push({ d: now.date, wd: now.wd, m: now.min });
     await store.setJSON('onLog', log.slice(-120));
-    if (ours && /^(on|timer)$/.test(app.action)) return;
     const s = today.find((x) => near(toMin(x.start), now.min, 12));
+    await logEvent(true, ours && /^(on|timer)$/.test(app.action) ? 'מהאתר' : s ? `תזמון ${s.start}–${s.end}` : 'מחוץ לאתר');
+    if (ours && /^(on|timer)$/.test(app.action)) return;
     await notify({
       title: 'הדוד נדלק',
       body: s ? `לפי התזמון ${s.start}–${s.end}` : 'הודלק מחוץ לאתר, באפליקציה של טויה או במפסק',
       tag: 'state',
     });
   } else {
-    if (ours && app.action === 'off') return;
     const s = today.find((x) => x.end && near(toMin(x.end), now.min, 12));
     let body = 'כובה מחוץ לאתר, באפליקציה של טויה או במפסק';
     if (prev.countdown > 0) body = 'הטיימר הסתיים';
     else if (s) body = `לפי התזמון ${s.start}–${s.end}`;
+    await logEvent(false, ours && app.action === 'off' ? 'מהאתר' : prev.countdown > 0 ? 'טיימר' : s ? `תזמון ${s.start}–${s.end}` : 'מחוץ לאתר');
+    if (ours && app.action === 'off') return;
     await notify({ title: 'הדוד כבה', body, tag: 'state' });
   }
 }

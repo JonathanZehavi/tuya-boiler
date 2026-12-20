@@ -200,6 +200,19 @@ function send(commands) {
   return call('POST', `/v1.0/iot-03/devices/${TUYA_DEVICE_ID}/commands`, { commands });
 }
 
+// what happened lately: our own log (free) and Tuya's device log for the last 2 days (1 API call)
+async function history() {
+  const events = store.enabled ? ((await store.getJSON('events')) || []) : [];
+  const last = store.enabled ? await store.getJSON('last') : null;
+  let tuyaLog = null, tuyaError = null;
+  try {
+    const end = Date.now(), start = end - 2 * 86400000;
+    const r = await call('GET', `/v1.0/devices/${TUYA_DEVICE_ID}/logs?type=7&codes=${SWITCH_CODE}&start_time=${start}&end_time=${end}&size=50`);
+    tuyaLog = (r.logs || []).map((l) => ({ at: Number(l.event_time), value: String(l.value) === 'true', from: l.event_from }));
+  } catch (e) { tuyaError = `${e.code || ''} ${e.message}`.trim(); }
+  return { events, lastCheck: last && last.at, tuyaLog, tuyaError };
+}
+
 // one switch action, shared by the site and the widget
 async function perform(action, minutes) {
   if (action === 'on') await send([{ code: SWITCH_CODE, value: true }]);
@@ -240,6 +253,7 @@ module.exports = async (req, res) => {
     }
     if (req.method === 'POST') {
       if (action && action.startsWith('widget')) return res.status(200).json(await require('./widget').manage(action));
+      if (action === 'history') return res.status(200).json(await history());
       await perform(action, minutes);
     }
     return res.status(200).json(await readState());

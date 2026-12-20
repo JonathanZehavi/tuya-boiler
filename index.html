@@ -415,6 +415,14 @@
     <button class="save hidden" id="notifLoc" type="button">עדכן מיקום לבדיקת השמש</button>
   </section>
 
+  <!-- ===== history ===== -->
+  <section class="panel" id="hBox">
+    <h2>מתי הדוד נדלק</h2>
+    <p id="hText">היסטוריה של יומיים, ישירות מטויה.</p>
+    <ul class="slist" id="hList"></ul>
+    <button class="save" id="hBtn" type="button">הצג היסטוריה</button>
+  </section>
+
   <!-- ===== widget pairing ===== -->
   <section class="panel" id="wBox">
     <h2>ווידג׳ט במסך הבית</h2>
@@ -866,6 +874,30 @@ const notif = (() => {
   };
   return { init };
 })();
+
+/* ---------- history ---------- */
+$('hBtn').onclick = async () => {
+  $('hBtn').disabled = true; $('hText').textContent = 'טוען…'; $('hList').innerHTML = '';
+  const fmtT = (ms) => new Date(ms).toLocaleString('he-IL', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  try {
+    const h = await api({ action: 'history' });
+    const rows = h.tuyaLog
+      ? h.tuyaLog.sort((a, b) => b.at - a.at).map((l) => [l.at, l.value ? 'נדלק' : 'כבה', ''])
+      : (h.events || []).slice().reverse().map((e) => [e.at, e.on ? 'נדלק' : 'כבה', e.why]);
+    let msg = h.tuyaLog ? 'לפי היומן של טויה, ביומיים האחרונים:' : 'לפי הבדיקות ברקע (היומן של טויה לא זמין' + (h.tuyaError ? ': ' + h.tuyaError : '') + '):';
+    if (h.lastCheck) msg += ` בדיקה ברקע אחרונה: ${fmtT(h.lastCheck)}.`;
+    $('hText').textContent = msg;
+    if (!rows.length) { $('hList').innerHTML = '<li class="empty">אין הדלקות או כיבויים בתקופה הזו.</li>'; }
+    for (const [at, what, why] of rows.slice(0, 20)) {
+      const li = document.createElement('li');
+      li.innerHTML = '<div class="info"><span class="when"></span><span class="days-l"></span></div>';
+      li.querySelector('.when').textContent = what;
+      li.querySelector('.days-l').textContent = fmtT(at) + (why ? ' · ' + why : '');
+      $('hList').appendChild(li);
+    }
+  } catch (e) { if (e.message !== 'pin') $('hText').textContent = e.message; }
+  $('hBtn').disabled = false;
+};
 
 /* ---------- widget pairing ---------- */
 const wpair = (() => {
